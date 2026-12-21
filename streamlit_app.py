@@ -1,47 +1,3 @@
-# import streamlit as st
-
-# # 用st创建一个网页标题
-# st.title("学习助手")
-
-# # 在侧边栏中添加选择框
-# with st.sidebar:
-#     # 创建一个下拉选择框，选择学科领域
-#     subject = st.selectbox(
-#         # 第一个参数传递下拉框的标签
-#         "选择学科领域",
-#         # options中提供了下拉框的选项
-#         options=["文学", "数学", "计算机"],
-#     )
-
-#     # 创建另一个下拉选择框，选择讲解风格
-#     style = st.selectbox(
-#         # 第一个参数传递下拉框的标签
-#         "讲解风格",
-#         # options中提供了下拉框的选项
-#         options=["简洁", "详细"],
-#     )
-
-
-# # 创建一个会话状态，为其赋值一个messages列表来储存聊天记录
-# st.session_state["messages"] = [
-#     # 初始消息列表，包含一条欢迎消息
-#     {"role": "assistant", "content": "你好，我是你的学习助手！"},
-# ]
-
-# # 通过append方法向messages列表添加一条新的消息
-# st.session_state["messages"].append(
-#     {"role": "human", "content": "请问你能帮我学习吗？"}
-# )
-
-# # 通过for循环遍历messages列表中的每条消息
-# for message in st.session_state["messages"]:
-#     # 将每次遍历的结果，通过st.chat_message方法显示在聊天界面上
-#     st.chat_message(message["role"]).write(message["content"])
-
-# # 创建一个聊天输入框，提示用户输入问题
-# user_input = st.chat_input("你的问题/学习需求")
-
-
 # 导入streamlit，并命名为st
 import streamlit as st
 # 从langchain的chains中导入ConversationChain
@@ -52,6 +8,8 @@ from langchain_openai import ChatOpenAI
 from langchain.memory import ConversationBufferMemory
 # 从langchain.prompts中导入ChatPromptTemplate和MessagesPlaceholder
 from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+# [V2新增] 导入uuid，用于给每个聊天会话生成唯一ID
+import uuid
 
 # 设置网页标题
 st.title("学习助手")
@@ -76,6 +34,158 @@ if "messages" not in st.session_state:
     st.session_state["memory"] = ConversationBufferMemory(
         memory_key="chat_history", return_messages=True
     )
+
+# ==================== [V2新增] 多会话管理模块 ====================
+
+# [V2新增] 初始化会话列表
+# conversations字典用于保存所有聊天会话
+if "conversations" not in st.session_state:
+
+    # 生成第一个会话的唯一ID
+    first_conversation_id = str(uuid.uuid4())
+
+    # 创建第一个会话
+    st.session_state["conversations"] = {
+        first_conversation_id: {
+            "title": "新对话",
+            "messages": st.session_state["messages"],
+            "memory": st.session_state["memory"]
+        }
+    }
+
+    # 设置当前活动会话
+    st.session_state["active_conversation_id"] = first_conversation_id
+
+
+# [V2新增] 获取当前活动会话的ID
+active_id = st.session_state["active_conversation_id"]
+
+
+# [V2新增] 在侧边栏添加会话管理区域
+with st.sidebar:
+
+    st.divider()
+
+    st.subheader("聊天会话")
+
+    # [V2新增] 新建会话按钮
+    if st.button("➕ 新建对话", use_container_width=True):
+
+        # 为新会话生成唯一ID
+        new_id = str(uuid.uuid4())
+
+        # 创建独立的聊天记录
+        new_messages = [
+            {"role": "assistant", "content": "你好，我是你的学习助手！"}
+        ]
+
+        # 为新会话创建独立的Memory
+        new_memory = ConversationBufferMemory(
+            memory_key="chat_history",
+            return_messages=True
+        )
+
+        # 将新会话保存到会话字典
+        st.session_state["conversations"][new_id] = {
+            "title": "新对话",
+            "messages": new_messages,
+            "memory": new_memory
+        }
+
+        # 将新会话设置为当前活动会话
+        st.session_state["active_conversation_id"] = new_id
+
+        # 更新当前聊天记录和Memory
+        st.session_state["messages"] = new_messages
+        st.session_state["memory"] = new_memory
+
+        # 刷新页面
+        st.rerun()
+
+
+    # [V2新增] 获取所有会话ID
+    conversation_ids = list(st.session_state["conversations"].keys())
+
+
+    # [V2新增] 创建会话选择框
+    selected_id = st.selectbox(
+        "选择已有会话",
+        options=conversation_ids,
+        index=conversation_ids.index(
+            st.session_state["active_conversation_id"]
+        ),
+        format_func=lambda x: st.session_state["conversations"][x]["title"]
+    )
+
+
+    # [V2新增] 切换会话
+    if selected_id != st.session_state["active_conversation_id"]:
+
+        # 更新当前活动会话ID
+        st.session_state["active_conversation_id"] = selected_id
+
+        # 加载对应会话的聊天记录
+        st.session_state["messages"] = (
+            st.session_state["conversations"][selected_id]["messages"]
+        )
+
+        # 加载对应会话的Memory
+        st.session_state["memory"] = (
+            st.session_state["conversations"][selected_id]["memory"]
+        )
+
+        # 刷新页面
+        st.rerun()
+
+
+    # [V2新增] 删除当前会话
+    if st.button("🗑️ 删除当前对话", use_container_width=True):
+
+        # 删除当前会话
+        del st.session_state["conversations"][
+            st.session_state["active_conversation_id"]
+        ]
+
+        # 如果所有会话都被删除，则自动创建一个新会话
+        if not st.session_state["conversations"]:
+
+            new_id = str(uuid.uuid4())
+
+            new_messages = [
+                {"role": "assistant", "content": "你好，我是你的学习助手！"}
+            ]
+
+            new_memory = ConversationBufferMemory(
+                memory_key="chat_history",
+                return_messages=True
+            )
+
+            st.session_state["conversations"][new_id] = {
+                "title": "新对话",
+                "messages": new_messages,
+                "memory": new_memory
+            }
+
+        # 切换到剩余会话中的第一个
+        new_active_id = list(
+            st.session_state["conversations"].keys()
+        )[0]
+
+        st.session_state["active_conversation_id"] = new_active_id
+
+        # 更新当前聊天记录和Memory
+        st.session_state["messages"] = (
+            st.session_state["conversations"][new_active_id]["messages"]
+        )
+
+        st.session_state["memory"] = (
+            st.session_state["conversations"][new_active_id]["memory"]
+        )
+
+        # 刷新页面
+        st.rerun()
+
+# ==================== [V2新增] 多会话管理模块结束 ====================
 
 # 通过for循环遍历messages列表中的每条消息，依次显示在聊天界面上
 for message in st.session_state["messages"]:
@@ -143,3 +253,36 @@ if user_input:
     st.chat_message("assistant").write(response)
     # 将AI生成的回复添加到会话状态的消息列表中，以便下一轮对话时能够显示
     st.session_state["messages"].append({"role": "assistant", "content": response})
+
+
+# ==================== [V2新增] 会话数据同步模块 ====================
+
+# 获取当前活动会话ID
+current_id = st.session_state["active_conversation_id"]
+
+# 将当前聊天记录同步到对应会话
+st.session_state["conversations"][current_id]["messages"] = (
+    st.session_state["messages"]
+)
+
+# 将当前Memory同步到对应会话
+st.session_state["conversations"][current_id]["memory"] = (
+    st.session_state["memory"]
+)
+
+# [V2新增] 自动生成会话标题
+# 如果当前会话还是默认标题，则使用用户的第一条提问作为标题
+if st.session_state["conversations"][current_id]["title"] == "新对话":
+
+    for message in st.session_state["messages"]:
+
+        if message["role"] == "human":
+
+            # 将第一条用户提问作为会话标题，最多保留20个字符
+            title = message["content"].replace("\n", " ").strip()[:20]
+
+            st.session_state["conversations"][current_id]["title"] = title
+
+            break
+
+# ==================== [V2新增] 会话数据同步模块结束 ====================
